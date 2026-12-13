@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+.ruff_cache/
+.venv/
+venv/
+.env
+
+# rendered output and caches, never committed
+video/
+*.mp4
+*.wav
+*.mp3
+cues.json
+storyboard.json

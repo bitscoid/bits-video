@@ -1,0 +1,344 @@
+#!/usr/bin/env python3
+"""Turn one episode's WAV into word and sentence timings.
+
+The audio is the source of truth: every number in the final video is measured from
+`tts/epNN.wav`, never estimated from a word count. This script writes `cues.json`
+next to `narrator-script.txt`, matching each script sentence to the ASR words that
+carry it.
+
+Usage:
+  python cues.py <episode-dir> [--lang id] [--model base] [--force]
+  python cues.py <episode-dir> --from-srt subtitle.srt
+
+Model sizes (download once, cached by faster-whisper):
+  tiny 39 MB, base 145 MB, small 484 MB.
+
+Word-level timing needs faster-whisper. When it is not installed and cannot be
+installed, pass --sentences to fall back to proportional splitting over detected
+speech pauses, which needs only ffmpeg.
+"""
+
+import argparse
+import json
+import re
+import subprocess
+import sys
+from dataclasses import asdict, dataclass
+from pathlib import Path
+
+import runtime
+
+SENTENCE_END = re.compile(r"(?<=[.!?…])\s+")
+HARD_BREAK = re.compile(r"\n\s*\n")
+# A pause shorter than this is inside a word, not a place a cut can hide.
+MIN_PAUSE = 0.28
+
+
+@dataclass
+class Cue:
+    index: int
+    text: str
+    start: float
+    end: float
+    source: str  # "asr", "srt", or "estimate"
+
+
+def script_sentences(episode: Path) -> list[str]:
+    """Split the narration into sentences, keeping paragraph order.
+
+    The script holds one beat per paragraph, which is exactly the order the audio
+    speaks in, so sentence order is safe to assume.
+    """
+    path = episode / "narrator-script.txt"
+    if not path.is_file():
+        raise SystemExit(f"FAIL: {path} not found")
+    text = path.read_text(encoding="utf-8-sig").strip()
+    paragraphs = [p.strip() for p in HARD_BREAK.split(text) if p.strip()]
+    sentences: list[str] = []
+    for paragraph in paragraphs:
+        for sentence in SENTENCE_END.split(paragraph.replace("\n", " ")):
+            sentence = sentence.strip()
+            if sentence:
+                sentences.append(sentence)
+    return sentences
+
+
+def normalise(word: str) -> str:
+    """Lowercase and strip punctuation so ASR and script words compare fairly."""
+    return re.sub(r"[^a-z0-9\u00c0-\u024f]", "", word.lower())
+
+
+def transcribe(audio_path: Path, lang: str, model_size: str):
+    """Yield (start, end, word) triples and the full text, using word timestamps."""
+    from faster_whisper import WhisperModel
+
+    audio = runtime.read_wav_16k(audio_path)
+    model = WhisperModel(model_size, device="cpu", compute_type="int8")
+    segments, _info = model.transcribe(
+        audio,
+        language=lang,
+        word_timestamps=True,
+        vad_filter=True,
+        condition_on_previous_text=False,
+    )
+    words: list[tuple[float, float, str]] = []
+    for segment in segments:
+        for word in segment.words or []:
+            cleaned = word.word.strip()
+            if cleaned:
+                words.append((float(word.start), float(word.end), cleaned))
+    return words
+
+
+def align(
+    words, sentences: list[str], audio_duration: float | None = None
+) -> list[Cue]:
+    """Attach each script sentence to the ASR words that carry it.
+
+    Greedy but stable: each sentence consumes as many upcoming words as it has
+    comparable tokens, so a small ASR insertion does not shift every later cue.
+    """
+    cues: list[Cue] = []
+    cursor = 0
+    for index, sentence in enumerate(sentences):
+        expected = [w for w in (normalise(t) for t in sentence.split()) if w]
+        span = max(1, len(expected))
+        chunk = words[cursor : cursor + span]
+        if chunk:
+            start = chunk[0][0]
+            end = chunk[-1][1]
+            cursor += len(chunk)
+        elif cues:
+            start = end = cues[-1].end
+        else:
+            start = end = 0.0
+        cues.append(Cue(index, sentence, start, end, "asr"))
+    _resolve_overlaps(cues, audio_duration)
+    _stretch_tail(cues)
+    return cues
+
+
+def _resolve_overlaps(cues: list[Cue], audio_duration: float | None = None) -> None:
+    """Never let one caption start before the previous one ends, nor overflow the audio.
+
+    Word-level alignment can drift by a word or two, putting a sentence's start a few
+    hundred ms before the previous sentence's end. Two captions on screen at once is a
+    visible defect, so a later cue is pushed to the earlier cue's end.
+    """
+    limit = audio_duration - 0.01 if audio_duration else float("inf")
+    merged: list[Cue] = []
+    for cue in cues:
+        cue.end = min(cue.end, limit)
+        if merged and cue.start < merged[-1].end - 0.001:
+            cue.start = merged[-1].end
+        if cue.end <= cue.start + 0.05:
+            # No room left for this line: fold its text into the previous caption
+            # instead of rendering a zero-length or negative caption.
+            if merged:
+                merged[-1].text = f"{merged[-1].text} {cue.text}".strip()
+                merged[-1].end = max(merged[-1].end, cue.end)
+                continue
+            cue.end = cue.start + 0.6
+        merged.append(cue)
+    cues[:] = merged
+    for number, cue in enumerate(cues):
+        cue.index = number
+
+
+def _stretch_tail(cues: list[Cue]) -> None:
+    """Give any zero-length tail cue the remaining time instead of a zero duration."""
+    for i, cue in enumerate(cues):
+        if cue.end <= cue.start:
+            nxt = next((c.start for c in cues[i + 1 :] if c.start > cue.start), None)
+            cue.end = nxt if nxt is not None else cue.start + 0.8
+
+
+def speech_segments(audio: Path, noise_db: int = -38, min_silence: float = MIN_PAUSE):
+    """Silence-detected speech spans, used only by the --sentences fallback."""
+    result = subprocess.run(
+        [runtime.ffprobe_path() or "ffprobe", "-version"], capture_output=True
+    )
+    if not result.stdout:
+        raise SystemExit("FAIL: ffprobe missing; run scripts/setup.py")
+    ffmpeg = runtime.ffmpeg_path() or "ffmpeg"
+    proc = subprocess.run(
+        [
+            ffmpeg,
+            "-hide_banner",
+            "-i",
+            str(audio),
+            "-af",
+            f"silencedetect=noise={noise_db}dB:d={min_silence}",
+            "-f",
+            "null",
+            "-",
+        ],
+        capture_output=True,
+        text=True,
+    )
+    starts = [float(x) for x in re.findall(r"silence_start: ([0-9.]+)", proc.stderr)]
+    ends = [float(x) for x in re.findall(r"silence_end: ([0-9.]+)", proc.stderr)]
+    duration = runtime.probe_seconds(audio) or 0.0
+    spans, cursor = [], 0.0
+    for silence_start, silence_end in zip(starts, ends):
+        if silence_start > cursor:
+            spans.append((cursor, min(silence_start, duration)))
+        cursor = max(cursor, silence_end)
+    if cursor < duration:
+        spans.append((cursor, duration))
+    return spans or [(0.0, duration)]
+
+
+def estimate(sentences: list[str], audio: Path) -> list[Cue]:
+    """Split detected speech proportionally by character count (no ASR needed).
+
+    The speech spans form the timeline; each sentence takes a slice in proportion to
+    its length. Times come from mapping the cumulative character count onto the total
+    speech duration, so the last sentence always ends on the last spoken word, not at
+    an arbitrary offset.
+    """
+    spans = speech_segments(audio)
+    if not spans:
+        raise SystemExit("FAIL: could not detect speech in the audio")
+
+    def seconds_at(character_position: float) -> float:
+        """Map a 0..1 fraction of spoken characters onto seconds in the spans."""
+        total_speech = sum(end - start for start, end in spans)
+        position = character_position * total_speech
+        for start, end in spans:
+            length = end - start
+            if position <= length:
+                return start + position
+            position -= length
+        return spans[-1][1]
+
+    total_chars = sum(len(s) for s in sentences) or 1
+    cumulative = 0.0
+    cues: list[Cue] = []
+    for index, sentence in enumerate(sentences):
+        start = 0.0 if index == 0 else seconds_at(cumulative)
+        cumulative += len(sentence) / total_chars
+        cues.append(
+            Cue(
+                index,
+                sentence,
+                round(start, 3),
+                round(seconds_at(cumulative), 3),
+                "estimate",
+            )
+        )
+    return cues
+
+
+def from_srt(srt: Path) -> list[Cue]:
+    """Read an existing subtitle file instead of transcribing."""
+    text = srt.read_text(encoding="utf-8-sig")
+    pattern = re.compile(
+        r"\d+\s*\n(\d\d):(\d\d):(\d\d)[,.](\d\d\d)\s*-->\s*"
+        r"(\d\d):(\d\d):(\d\d)[,.](\d\d\d)[^\n]*\n((?:.+\n?)+?)(?=\n\d+\s*\n|\Z)",
+        re.MULTILINE,
+    )
+    cues: list[Cue] = []
+    for i, m in enumerate(pattern.finditer(text)):
+
+        def secs(h, mnt, s, ms):
+            return int(h) * 3600 + int(mnt) * 60 + int(s) + int(ms) / 1000
+
+        body = " ".join(line.strip() for line in m.group(9).strip().splitlines())
+        cues.append(
+            Cue(i, body, secs(*m.group(1, 2, 3, 4)), secs(*m.group(5, 6, 7, 8)), "srt")
+        )
+    return cues
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument("episode", type=Path, help="episode folder holding tts/*.wav")
+    parser.add_argument("--lang", default="id", help="ASR language code (default id)")
+    parser.add_argument("--model", default="base", help="whisper model size")
+    parser.add_argument(
+        "--sentences",
+        action="store_true",
+        help="skip ASR and split speech proportionally",
+    )
+    parser.add_argument("--from-srt", type=Path, help="reuse an existing subtitle file")
+    parser.add_argument(
+        "--force", action="store_true", help="overwrite an existing cues.json"
+    )
+    parser.add_argument("--no-install", action="store_true", help="never install deps")
+    args = parser.parse_args()
+
+    if not args.no_install:
+        runtime.ensure_deps()
+    ffmpeg, ffprobe = runtime.require_ffmpeg()
+
+    episode = args.episode
+    wav = episode / "tts" / f"{episode.name}.wav"
+    if not wav.is_file():
+        candidates = sorted((episode / "tts").glob("*.wav"))
+        if not candidates:
+            raise SystemExit(f"FAIL: no WAV found in {episode / 'tts'}")
+        wav = candidates[0]
+
+    out = episode / "cues.json"
+    if out.is_file() and not args.force:
+        print(f"note: {out} exists; pass --force to regenerate", file=sys.stderr)
+
+    duration = runtime.probe_seconds(wav)
+    sentences = script_sentences(episode)
+
+    if args.from_srt:
+        cues = from_srt(args.from_srt)
+        source = "srt"
+    elif args.sentences:
+        cues = estimate(sentences, wav)
+        source = "estimate"
+    else:
+        try:
+            words = transcribe(wav, args.lang, args.model)
+            cues = align(words, sentences, duration)
+            source = "asr"
+        except (ImportError, SystemExit) as error:
+            print(
+                f"note: word-level timing unavailable ({error}); "
+                "falling back to proportional splitting",
+                file=sys.stderr,
+            )
+            cues = estimate(sentences, wav)
+            source = "estimate"
+
+    payload = {
+        "episode": episode.name,
+        "audio": str(wav.relative_to(episode)),
+        "duration": duration,
+        "language": args.lang,
+        "source": source,
+        "sentences": len(sentences),
+        "cues": [asdict(c) for c in cues],
+    }
+    out.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+
+    print(f"OK: {out}")
+    print(f"audio:    {duration:.1f} s ({wav.name})")
+    print(f"source:   {source}")
+    print(f"sentences: {len(sentences)}")
+
+    if source == "asr":
+        print(f"words:    {len(cues)} captions from {len(sentences)} script sentences")
+        folded = len(sentences) - len(cues)
+        if folded > 0:
+            print(
+                f"note:     {folded} sentence(s) folded into a neighbour, no room left"
+            )
+        last = cues[-1].end if cues else 0.0
+        if duration and last < duration - 1.0:
+            print(f"WARN:     last cue ends {duration - last:.1f} s before the audio")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

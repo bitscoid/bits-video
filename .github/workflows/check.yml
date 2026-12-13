@@ -1,0 +1,30 @@
+name: check
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile
+        run: python -m py_compile scripts/*.py
+      - name: Self-test
+        run: python scripts/selftest.py
+      - name: Template is present and has the seek hook
+        run: |
+          test -f scripts/templates/stage.html
+          grep -q "window.seek" scripts/templates/stage.html
+      - name: Setup reports its state
+        run: python scripts/setup.py --check || test $? -eq 1
+      - name: CLI help works without a browser
+        run: |
+          python scripts/cues.py --help
+          python scripts/plan.py --help
+          python scripts/render.py --help
+          python scripts/music.py --help
