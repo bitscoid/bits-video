@@ -24,7 +24,9 @@ python scripts/setup.py
 ```
 
 It reports every component as `ok` or `MISSING` and installs what it can. Nothing is
-written outside the skill's `.venv` and the platform cache directory.
+written outside the skill's `.venv` and the platform cache directory. To verify
+portability, clone the repo into any directory and run the same command; a fresh clone
+with no `.venv` installs everything and prints `READY`.
 
 ## Input
 
