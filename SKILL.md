@@ -150,6 +150,14 @@ attribution requirement.
 
 If the user wants no music at all, `--source none` normalises the narration alone.
 
+## Upload metadata
+
+This skill does not upload. When the episode is ready, fill
+`references/upload.md` with the title, description, tags, language, and thumbnail
+frame from what was actually measured, and copy it to `video/upload.md` if the
+operator wants it next to the file. Attribution for a downloaded CC0/CC-BY track
+goes in the platform description, or in `video/credits.txt` at minimum.
+
 ## Reply shape
 
 After a successful render, report, in Indonesian, not inside any file:
