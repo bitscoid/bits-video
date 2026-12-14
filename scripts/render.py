@@ -195,6 +195,27 @@ def wrap(text: str, font, max_width: int, draw) -> list[str]:
     return lines[:2]
 
 
+# Formats that must look different from the default silhouette frame. The key is
+# the palette name, so one entry changes colour and contrast together.
+FORMAT_PALETTES = {
+    "whiteboard": "paper",
+    "picture-book": "pastel",
+    "audiobook": "quiet",
+    "asmr": "neutral",
+}
+
+
+def format_palette(fmt: str, base: dict) -> dict:
+    """Return the palette a format should be drawn in."""
+    return PALETTES.get(FORMAT_PALETTES.get(fmt, ""), base)
+
+
+def board_palette(board: dict) -> dict:
+    """Palette for the format, so the format's look is decided in one place."""
+    base = PALETTES.get(board.get("palette", "neutral"), PALETTES["neutral"])
+    return format_palette(board.get("format", ""), base)
+
+
 def frame(
     t: float,
     board: dict,
@@ -211,6 +232,15 @@ def frame(
     image = Image.new("RGB", size, palette["bg"])
     draw = ImageDraw.Draw(image)
     short = min(width, height)
+    fmt = board.get("format", "")
+
+    # Per-format look. The procedural engine is one renderer, but the formats that
+    # declare `visual` still need to read differently: whiteboard and comic are
+    # flat paper with a panel, audiobook and asmr carry almost no figure, and
+    # picture-book keeps soft, low-contrast shapes.
+    figures = fmt not in {"audiobook", "asmr"}
+    panel = fmt == "comic"
+    soft = fmt in {"picture-book", "whiteboard"}
 
     shot = next(
         (s for s in shots if s.start <= t < s.end), shots[-1] if shots else None
@@ -237,9 +267,9 @@ def frame(
         points.append((width, horizon))
         draw.polygon(points, fill=colour)
 
-    if shot and shot.scale != "wide":
+    if shot and (figures and shot.scale != "wide"):
         _figure(draw, width, horizon, short, palette, t, shot, rng)
-    elif shot:
+    elif shot and figures:
         _figure(draw, width, horizon, short, palette, t, shot, rng, distant=True)
 
     glow_x = int(width * 0.5 + math.sin(t * 0.35) * width * 0.04)
@@ -254,6 +284,27 @@ def frame(
         x = rng.uniform(0, width)
         y = rng.uniform(0, height * BOTTOM_BAND)
         draw.point((x, y), fill=_blend(palette["bg"], palette["accent"], 0.35))
+
+    if panel:
+        # Comic: a hard border makes the beat a panel, and the next cut reads as a
+        # page turn rather than a camera move.
+        margin = int(short * 0.035)
+        draw.rectangle(
+            [margin, margin, width - margin, height - margin],
+            outline=palette["fg"],
+            width=max(4, int(short * 0.012)),
+        )
+
+    if fmt == "asmr":
+        # ASMR: slow texture, no focal figure, nothing that flashes.
+        for _ in range(140):
+            x = rng.uniform(0, width)
+            y = rng.uniform(0, height)
+            dot = max(1, int(short * 0.002))
+            draw.ellipse(
+                [x, y, x + dot, y + dot],
+                fill=_blend(palette["far"], palette["bg"], rng.uniform(0.1, 0.5)),
+            )
 
     draw.rectangle(
         [0, int(height * (BOTTOM_BAND + 0.16)), width, height],
@@ -409,7 +460,7 @@ def render(
     if renderer == "html":
         import html_renderer
 
-        palette = PALETTES.get(board.get("palette", "neutral"), PALETTES["neutral"])
+        palette = board_palette(board)
         html_renderer.render_range(
             board, cues, wav, out, SIZES[size_name], palette, start, end, draft
         )
@@ -458,7 +509,7 @@ def _render_procedural(
         )
         for s in board["shots"]
     ]
-    palette = PALETTES.get(board.get("palette", "neutral"), PALETTES["neutral"])
+    palette = board_palette(board)
     font_path = find_font()
     frames = max(1, int(round((end - start) * FPS)))
 
@@ -530,7 +581,7 @@ def stills(
     width, height = SIZES[size_name]
     if draft:
         width, height = width // 2 // 2 * 2, height // 2 // 2 * 2
-    palette = PALETTES.get(board.get("palette", "neutral"), PALETTES["neutral"])
+    palette = board_palette(board)
     out_dir = episode / "video" / "stills"
     out_dir.mkdir(parents=True, exist_ok=True)
     if renderer_override == "html" or (
