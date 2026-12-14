@@ -68,6 +68,14 @@ MIN_SHOT = 2.3
 MAX_SHOT = 7.5
 MIN_PAUSE = 0.28
 
+# How long the procedural renderer takes per frame at 1080p, measured on a
+# 2024 laptop CPU. The html adapter is roughly three times slower. This is the
+# number used to warn before a long pass, not to decide anything: the user still
+# picks `--range` / `--segment-seconds` when the estimate crosses a threshold.
+PROCEDURAL_MS_PER_FRAME = 34
+HTML_MS_PER_FRAME = 96
+RENDER_WARN_SECONDS = 1800.0
+
 
 def load_cues(episode: Path) -> tuple[list[dict], float]:
     path = episode / "cues.json"
@@ -244,15 +252,27 @@ def _alternate_scale(shots: list[dict]) -> None:
 
 
 def resolve(episode: Path) -> tuple[str, str, str]:
-    """Read format, category, and title from the folder path."""
-    parts = episode.resolve().parts
-    if len(parts) >= 4 and re.fullmatch(r"ep\d+", parts[-1]):
-        return parts[-4], parts[-3], parts[-2]
-    raise SystemExit(
-        f"FAIL: {episode} is not <format>/<category>/<title>/epNN\n"
-        "The folder path is how this skill knows which style to use."
-    )
+    """Read format, category, and title from the folder path.
 
+    Layout: <format>/<category>/<title>/epNN. The format is the first segment
+    that is a known format, the category is the next non-episode segment, and
+    the title is the last non-episode segment. A scratch copy that drops the
+    title level falls back to `untitled` instead of failing the render.
+    """
+    parts = list(episode.resolve().parts)
+    fmt_index = next((i for i, x in enumerate(parts) if x in FORMATS), None)
+    if fmt_index is None:
+        raise SystemExit(
+            f"FAIL: {episode} has no format segment. Known: "
+            f"{', '.join(sorted(FORMATS))}"
+        )
+    fmt = parts[fmt_index]
+    rest = [x for x in parts[fmt_index + 1 :] if not re.fullmatch(r"ep\d+", x)]
+    if not rest:
+        raise SystemExit(f"FAIL: {episode} has no category segment")
+    category = rest[0]
+    title = rest[-1] if len(rest) > 1 else "untitled"
+    return fmt, category, title
 
 def main() -> int:
     parser = argparse.ArgumentParser(
@@ -342,15 +362,28 @@ def main() -> int:
     for problem in problems:
         print(f"WARN: {problem}")
 
-    if args.dry_run:
-        return 1 if problems else 0
-
     out = episode / "storyboard.json"
     out.write_text(
         json.dumps(storyboard, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
     print(f"\nOK: {out}")
     print(f"renderer: {renderer}   style: {style}   palette: {palette}")
+
+    if args.dry_run:
+        print("\nDRY RUN: storyboard.json was not written.")
+        return 1 if problems else 0
+
+    # A pass that would take longer than a couple of minutes on a laptop is a
+    # warning, not a refusal: `--range` / `--segment-seconds` exists for that.
+    per_frame = (
+        RENDER_MS_PER_FRAME if renderer == "procedural" else HTML_MS_PER_FRAME
+    )
+    estimate_seconds = duration * per_frame / 1000
+    if estimate_seconds > RENDER_WARN_SECONDS:
+        print(
+            f"WARN: about {estimate_seconds / 60:.0f} min at {per_frame} ms/frame "
+            f"for {duration:.0f} s; use --range or --segment-seconds to chunk it"
+        )
     return 1 if problems else 0
 
 

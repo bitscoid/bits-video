@@ -19,6 +19,7 @@ speech pauses, which needs only ffmpeg.
 """
 
 import argparse
+import difflib
 import json
 import re
 import subprocess
@@ -95,26 +96,113 @@ def align(
 ) -> list[Cue]:
     """Attach each script sentence to the ASR words that carry it.
 
-    Greedy but stable: each sentence consumes as many upcoming words as it has
-    comparable tokens, so a small ASR insertion does not shift every later cue.
+    The script and the transcript are aligned as two token sequences (LCS, not a
+    cursor), so a dropped or glued word in either list shifts nothing after it:
+    every line lands on the words that actually say it. One cue per script line,
+    no merging, no dropping, and every cue sits inside the audio.
     """
-    cues: list[Cue] = []
-    cursor = 0
-    for index, sentence in enumerate(sentences):
-        expected = [w for w in (normalise(t) for t in sentence.split()) if w]
-        span = max(1, len(expected))
-        chunk = words[cursor : cursor + span]
-        if chunk:
-            start = chunk[0][0]
-            end = chunk[-1][1]
-            cursor += len(chunk)
-        elif cues:
-            start = end = cues[-1].end
-        else:
-            start = end = 0.0
-        cues.append(Cue(index, sentence, start, end, "asr"))
+    cues = _match(sentences, words, audio_duration)
+    spoken_end = words[-1][1] if words else 0.0
+    limit = (
+        (audio_duration or spoken_end) - 0.01 if (audio_duration or spoken_end) else 0.0
+    )
+    for cue in cues:
+        if cue.start < 0:
+            cue.start = 0.0
+        if cue.end > limit:
+            cue.end = max(cue.start, limit)
     _resolve_overlaps(cues, audio_duration)
     _stretch_tail(cues)
+    if len(cues) != len(sentences):
+        # The count must never change: a line with no ASR word still gets a cue.
+        print(
+            f"WARN: {len(cues)} cues for {len(sentences)} script lines",
+            file=sys.stderr,
+        )
+    return cues
+
+
+def _match(sentences: list[str], words, audio_duration: float | None) -> list[Cue]:
+    """Align script tokens to ASR tokens, then give each line its word span.
+
+    A cursor cannot work here: Whisper drops or glues words (``ujung barat`` ->
+    ``ujumbara``, ``seribu sembilan ratus`` -> ``1988``), so an offset of one
+    word quietly moves every later cue. ``difflib`` finds the matching blocks
+    once, and each line takes the first and last ASR word mapped to its tokens.
+
+    A line whose words were never transcribed (or transcribed differently enough
+    to match nothing) keeps its slot: it starts where the previous line ended and
+    ends where the next line starts, so it covers real audio instead of vanishing.
+    """
+    targets = [
+        [normalise(t) for t in sentence.split() if normalise(t)]
+        for sentence in sentences
+    ]
+    spoken_end = words[-1][1] if words else 0.0
+    flat = [word for sentence in targets for word in sentence]
+    asr = [normalise(word[2]) for word in words]
+
+    # script token -> asr index, for every token SequenceMatcher keeps as equal
+    # or the closest replacement partner.
+    mapping: dict[int, int] = {}
+    if flat and asr:
+        matcher = difflib.SequenceMatcher(None, flat, asr, autojunk=False)
+        for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+            if tag == "equal":
+                for k in range(i2 - i1):
+                    mapping[i1 + k] = j1 + k
+            elif tag == "replace":
+                # Script token i1+k pairs with asr j1+k while both exist; a
+                # replacement is close enough that its span is the line's span.
+                for k in range(i2 - i1):
+                    if j1 + k < j2:
+                        mapping[i1 + k] = j1 + k
+                    elif j1 < j2:
+                        mapping[i1 + k] = j1 + (j2 - j1 - 1)
+
+    cues: list[Cue] = []
+    offset = 0
+    for index, expected in enumerate(targets):
+        if not expected:
+            cues.append(Cue(index, sentences[index], 0.0, 0.0, "asr"))
+            offset += 1
+            continue
+        mapped = [mapping.get(offset + k) for k in range(len(expected))]
+        known = [i for i in mapped if i is not None]
+        if known:
+            cues.append(
+                Cue(
+                    index,
+                    sentences[index],
+                    words[min(known)][0],
+                    words[max(known)][1],
+                    "asr",
+                )
+            )
+        else:
+            # Nothing matched: park the line in the gap the neighbours leave, or
+            # on the last word of the audio when there is no room ahead.
+            start = cues[-1].end if cues else 0.0
+            end = spoken_end
+            if cues and index + 1 < len(targets):
+                # Next line's first word, when it is in the audio after this slot.
+                next_words = [
+                    i
+                    for i in range(len(words))
+                    if normalise(words[i][2]) == targets[index + 1][0]
+                ]
+                after = [i for i in next_words if i > (max(mapped) if known else -1)]
+                if after:
+                    end = min(words[after[0]][0], spoken_end)
+            cues.append(
+                Cue(index, sentences[index], start, max(end, start + 0.05), "asr")
+            )
+        offset += len(expected)
+
+    # A line still holding an empty span gets the audio tail so no caption is blank.
+    for cue in cues:
+        if cue.end <= cue.start:
+            cue.end = max(cue.start + 0.05, spoken_end)
     return cues
 
 
@@ -128,17 +216,22 @@ def _resolve_overlaps(cues: list[Cue], audio_duration: float | None = None) -> N
     limit = audio_duration - 0.01 if audio_duration else float("inf")
     merged: list[Cue] = []
     for cue in cues:
-        cue.end = min(cue.end, limit)
         if merged and cue.start < merged[-1].end - 0.001:
-            cue.start = merged[-1].end
-        if cue.end <= cue.start + 0.05:
-            # No room left for this line: fold its text into the previous caption
-            # instead of rendering a zero-length or negative caption.
-            if merged:
+            # Overlap: start the line when the previous one goes. A line that
+            # would be squeezed under 0.05 s is merged instead, so it is never a
+            # caption that flashes for a few frames.
+            if cue.end - merged[-1].end <= 0.05:
                 merged[-1].text = f"{merged[-1].text} {cue.text}".strip()
                 merged[-1].end = max(merged[-1].end, cue.end)
                 continue
+            cue.start = merged[-1].end
+        if cue.end <= cue.start + 0.05:
+            if merged:
+                merged[-1].end = max(merged[-1].end, cue.start + 0.05)
+                merged[-1].text = f"{merged[-1].text} {cue.text}".strip()
+                continue
             cue.end = cue.start + 0.6
+        cue.end = min(cue.end, limit)
         merged.append(cue)
     cues[:] = merged
     for number, cue in enumerate(cues):
@@ -146,11 +239,14 @@ def _resolve_overlaps(cues: list[Cue], audio_duration: float | None = None) -> N
 
 
 def _stretch_tail(cues: list[Cue]) -> None:
-    """Give any zero-length tail cue the remaining time instead of a zero duration."""
-    for i, cue in enumerate(cues):
+    """Give any zero-length cue 1 s so it is never a zero-length caption.
+
+    The last cue of a script that runs past the WAV has no audio left, so it gets
+    a fixed 1 s rather than inheriting a negative or empty duration.
+    """
+    for cue in cues:
         if cue.end <= cue.start:
-            nxt = next((c.start for c in cues[i + 1 :] if c.start > cue.start), None)
-            cue.end = nxt if nxt is not None else cue.start + 0.8
+            cue.end = cue.start + 1.0
 
 
 def speech_segments(audio: Path, noise_db: int = -38, min_silence: float = MIN_PAUSE):

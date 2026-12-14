@@ -22,6 +22,7 @@ not install anything by itself so a render never stalls on a package prompt.
 import argparse
 import json
 import math
+import os
 import random
 import subprocess
 import sys
@@ -379,27 +380,58 @@ def _figure(draw, width, horizon, short, palette, t, shot: Shot, rng, distant=Fa
 
 
 def _active_cue(cues: list[dict], t: float) -> dict | None:
+    """The cue on screen at t, or None.
+
+    Linear scan is fine for 64 cues; a script with tens of thousands of cues
+    would want a bisect, so that is the upgrade path.
+    """
     for cue in cues:
         if cue["start"] <= t <= cue["end"]:
             return cue
     return None
 
 
-def sync_problems(cues: list[dict], board: dict) -> list[str]:
-    """A caption must never be on screen before its words are spoken."""
+def sync_problems(
+    cues: list[dict], board: dict, script_sentences: list[str] | None = None
+) -> list[str]:
+    """A caption must never be on screen before its words are spoken.
+
+    Three invariants are checked here, and cues.json is supposed to guarantee all
+    three: one cue per script line, every cue inside the audio, and no two cues
+    overlapping (a second caption on screen is a visible defect).
+    """
     problems = []
+    if script_sentences is not None:
+        if len(script_sentences) > len(cues):
+            missing = len(script_sentences) - len(cues)
+            problems.append(
+                f"{missing} script line(s) have no cue; the audio is shorter than the script"
+            )
+    if len(cues) > len(script_sentences or []) and script_sentences is not None:
+        problems.append(
+            f"{len(cues) - len(script_sentences)} caption(s) for "
+            f"{len(script_sentences)} script line(s): a line was folded or split"
+        )
+    duration = board.get("duration")
     for cue in cues:
         if cue["start"] < -0.001:
             problems.append(f"cue {cue['index']} starts before zero")
         if cue["end"] <= cue["start"]:
             problems.append(f"cue {cue['index']} has no duration")
+        if duration and cue["end"] > duration + 0.05:
+            problems.append(f"cue {cue['index']} ends past the audio")
     for i, cue in enumerate(cues[1:], 1):
-        if cue["start"] < cues[i - 1]["start"]:
-            problems.append(f"cue {cue['index']} starts before the cue above it")
+        if cue["start"] < cues[i - 1]["end"] - 0.001:
+            problems.append(
+                f"cue {cue['index']} overlaps cue {cues[i - 1]['index']} "
+                f"({cues[i - 1]['end']:.2f} > {cue['start']:.2f})"
+            )
     return problems
 
 
 def plan(episode: Path, board: dict, cues: list[dict]) -> int:
+    from cues import script_sentences
+
     shots = [
         Shot(
             s["index"],
@@ -425,15 +457,84 @@ def plan(episode: Path, board: dict, cues: list[dict]) -> int:
         problems.append(
             f"last shot ends {shots[-1].end:.2f} s, audio is {duration:.2f} s"
         )
-    problems.extend(sync_problems(cues, board))
+    lines: list[str] | None = None
+    if (episode / "narrator-script.txt").is_file():
+        try:
+            lines = script_sentences(episode)
+        except SystemExit:
+            lines = None
+    problems.extend(sync_problems(cues, board, lines))
     if not cues:
         print("WARN: no cues.json; the video will have no subtitles")
+    elif lines is not None and len(cues) != len(lines):
+        print(
+            f"WARN: {len(cues)} captions for {len(lines)} script line(s); "
+            "run `python scripts/cues.py <episode> --force` to re-time"
+        )
 
     for problem in problems:
         print(f"FAIL: {problem}")
     if not problems:
         print("OK: timeline is consistent with the audio")
     return 1 if problems else 0
+
+
+def _segment(out: Path, start: float, end: float) -> list[Path]:
+    """Split an MP4 into pieces and return them in order.
+
+    Kept for probing a finished file, not for producing one: cutting a render at
+    arbitrary seconds and re-joining it would shift every subtitle that crossed
+    a cut. Production segmentation renders each chunk itself instead (see the
+    `segment_seconds` path in `render`), so each chunk starts on a clean frame.
+    """
+    ffmpeg, ffprobe = runtime.require_ffmpeg()
+    duration = runtime.probe_seconds(out)
+    if duration is None:
+        raise SystemExit(f"FAIL: ffprobe could not read {out}")
+    bounds = [start] + [
+        round(start + index, 6) for index in range(1, int(math.floor(end)) + 1)
+    ]
+    bounds = [b for b in bounds if b < end]
+    bounds.append(end)
+    pieces = []
+    for index, (low, high) in enumerate(zip(bounds, bounds[1:]), 1):
+        part = out.with_name(f"{out.stem}.part{index:02d}.mp4")
+        subprocess.run(
+            [
+                ffmpeg, "-y", "-v", "error",
+                "-ss", f"{low:.3f}", "-t", f"{high - low:.3f}",
+                "-i", str(out),
+                "-c", "copy",
+                "-map", "0",
+                "-avoid_negative_ts", "make_zero",
+                str(part),
+            ],
+            check=True,
+        )
+        pieces.append(part)
+    return pieces
+
+
+def _join(parts: list[Path], out: Path) -> None:
+    """Concatenate rendered segments into one file with the original duration."""
+    ffmpeg, _ = runtime.require_ffmpeg()
+    list_file = out.with_name(f"{out.stem}.parts.txt")
+    list_file.write_text(
+        "".join(f"file '{path.resolve()}'\n" for path in parts), encoding="utf-8"
+    )
+    subprocess.run(
+        [
+            ffmpeg, "-y", "-v", "error",
+            "-f", "concat", "-safe", "0", "-i", str(list_file),
+            "-c", "copy",
+            "-movflags", "+faststart",
+            str(out),
+        ],
+        check=True,
+    )
+    list_file.unlink(missing_ok=True)
+    for part in parts:
+        part.unlink(missing_ok=True)
 
 
 def render(
@@ -447,8 +548,14 @@ def render(
     end: float,
     renderer_override: str | None = None,
     audio: Path | None = None,
+    segment_seconds: float = 0.0,
 ) -> int:
-    """Pick the adapter, render, then verify the result against the audio."""
+    """Pick the adapter, render, then verify the result against the audio.
+
+    A pass longer than `segment_seconds` is cut into pieces and rejoined, so a
+    2400 s episode renders a 600 s chunk at a time instead of one hour-long pass.
+    The joined file is still one episode and still ends at the WAV.
+    """
     renderer = renderer_override or board.get("renderer", "procedural")
     duration = board["duration"]
     start = max(0.0, start)
@@ -457,16 +564,43 @@ def render(
     if not wav.is_file():
         raise SystemExit(f"FAIL: audio {wav} not found")
 
-    if renderer == "html":
-        import html_renderer
+    if not segment_seconds or end - start <= segment_seconds:
+        if renderer == "html":
+            import html_renderer
 
-        palette = board_palette(board)
-        html_renderer.render_range(
-            board, cues, wav, out, SIZES[size_name], palette, start, end, draft
-        )
-        print(f"OK: {out}  (html adapter)")
+            palette = board_palette(board)
+            html_renderer.render_range(
+                board, cues, wav, out, SIZES[size_name], palette, start, end, draft
+            )
+            print(f"OK: {out}  (html adapter)")
+        else:
+            _render_procedural(
+                episode, board, cues, out, size_name, draft, start, end, wav
+            )
     else:
-        _render_procedural(episode, board, cues, out, size_name, draft, start, end, wav)
+        print(f"segmenting: {end - start:.1f} s in {segment_seconds:.0f} s chunks")
+        parts = []
+        cursor = start
+        while cursor < end - 1e-6:
+            high = min(cursor + segment_seconds, end)
+            part = out.with_name(f"{out.stem}.part{len(parts) + 1:02d}.mp4")
+            if render(
+                episode,
+                board,
+                cues,
+                part,
+                size_name,
+                draft,
+                cursor,
+                high,
+                renderer_override,
+                audio,
+                0.0,
+            ) != 0:
+                raise SystemExit(f"FAIL: segment {cursor:.1f}-{high:.1f} s")
+            parts.append(part)
+            cursor = high
+        _join(parts, out)
 
     video_seconds = runtime.probe_seconds(out)
     if video_seconds is None:
@@ -647,6 +781,12 @@ def main() -> int:
         type=Path,
         help="audio to mux; defaults to the mixed track, else the raw WAV",
     )
+    parser.add_argument(
+        "--segment-seconds",
+        type=float,
+        default=0.0,
+        help="render at most this many seconds per pass, then join; 0 is one pass",
+    )
     args = parser.parse_args()
 
     if not args.no_install:
@@ -676,6 +816,7 @@ def main() -> int:
         end,
         override,
         args.audio,
+        args.segment_seconds,
     )
 
 
