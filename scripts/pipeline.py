@@ -36,6 +36,7 @@ ENGINES = {
 }
 FPS = 30
 DRIFT_LIMIT = 0.3
+CAPTIONS = {"word", "sentence"}
 
 
 def load_json(path: Path, default=None):
@@ -166,8 +167,16 @@ def validate(
         warnings.append("direction.concept is empty; the visual idea is undocumented")
     if not direction.get("palette"):
         warnings.append("direction.palette is empty")
-    if not direction.get("caption"):
-        warnings.append("direction.caption is empty (word, sentence, or none)")
+    caption = direction.get("caption")
+    if caption not in CAPTIONS:
+        problems.append(
+            f"direction.caption is {caption!r}; captions are mandatory "
+            "(word or sentence)"
+        )
+    if not direction.get("caption_style"):
+        warnings.append(
+            "direction.caption_style is empty; the caption look is undocumented"
+        )
 
     path_format, path_category, _ = resolve_episode(episode)
     for key, expected in (("format", path_format), ("category", path_category)):
@@ -233,8 +242,8 @@ def validate(
         )
     if cues:
         problems.extend(sync_problems(cues, duration))
-    elif direction.get("caption") not in {None, "", "none"}:
-        warnings.append("cues.json is empty; captions cannot be timed")
+    else:
+        problems.append("cues.json is empty; captions are mandatory and must be timed")
 
     if not approval_state(episode)[0]:
         warnings.append("video/approval.json is missing; full render will be refused")

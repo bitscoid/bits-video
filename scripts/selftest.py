@@ -129,7 +129,8 @@ with tempfile.TemporaryDirectory(prefix="bits-selftest-") as tmp:
         "aspect": "16:9",
         "concept": "test",
         "palette": {"bg": "#000000"},
-        "caption": "none",
+        "caption": "word",
+        "caption_style": "bottom band, one line, word pop",
         "render": {"command": ["true", "{out}"]},
     }
     board = {
@@ -166,6 +167,7 @@ with tempfile.TemporaryDirectory(prefix="bits-selftest-") as tmp:
         "concept": "a test",
         "palette": {"bg": "#000000", "fg": "#111111", "accent": "#222222"},
         "caption": "word",
+        "caption_style": "bottom band, one line, word pop",
     }
     board = {
         "fps": 30,
@@ -175,9 +177,19 @@ with tempfile.TemporaryDirectory(prefix="bits-selftest-") as tmp:
             {"i": 1, "start": 5.0, "end": 10.0, "intent": "b"},
         ],
     }
-    problems, warnings = pipeline.validate(episode, direction, board, [], 10.0)
+    cues_list = [
+        {"start": 0.0, "end": 5.0, "text": "a"},
+        {"start": 5.0, "end": 10.0, "text": "b"},
+    ]
+    problems, warnings = pipeline.validate(episode, direction, board, cues_list, 10.0)
     assert not problems, problems
     assert any("approval" in warning for warning in warnings), warnings
+    direction["caption"] = "none"
+    problems, _warnings = pipeline.validate(episode, direction, board, cues_list, 10.0)
+    assert any("captions are mandatory" in p for p in problems), problems
+    direction["caption"] = "word"
+    problems, _warnings = pipeline.validate(episode, direction, board, [], 10.0)
+    assert any("cues.json is empty" in p for p in problems), problems
 
     direction["engine"] = "nope"
     problems, _warnings = pipeline.validate(episode, direction, board, [], 10.0)
@@ -262,7 +274,8 @@ def _fixture(root: Path, engine: str) -> Path:
         "why": "selftest",
         "concept": "a moving rectangle",
         "palette": {"bg": "#101020", "fg": "#f0b040", "accent": "#f0b040"},
-        "caption": "none",
+        "caption": "sentence",
+        "caption_style": "bottom band, full sentence, soft fade",
         "assets": "none",
     }
     if engine == "seek":

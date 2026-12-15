@@ -84,6 +84,8 @@ the WAV afterwards.
 - A full render is refused until `video/approval.json` records user approval of
   the direction and three stills.
 - Every scene changes in the top 62% of the frame; a moving caption alone fails.
+- Captions are mandatory: `direction.caption` must be `word` or `sentence`, and
+  `cues.json` must carry timing for them. `none` is refused.
 - Optional: two renders of the same two seconds are frame-identical.
 - Optional: a sibling episode's direction is not a near-copy.
 

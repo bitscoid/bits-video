@@ -369,7 +369,7 @@ def main() -> int:
                 f"scene {item['i']} is close to the motion floor ({item['diff']})"
             )
 
-    if direction.get("caption") not in {None, "", "none"} and scenes:
+    if scenes:
         middle = scenes[len(scenes) // 2]
         sample_t = (float(middle.get("start", 0)) + float(middle.get("end", 0))) / 2
         luma = _luma(video, sample_t)

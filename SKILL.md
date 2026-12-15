@@ -50,7 +50,7 @@ One episode is one output file. `epNN` is never concatenated with another episod
 ## Stages
 
 One stage per reply unless the user asked for the whole run. Announce the resolved
-format, category, aspect, and engine at the top of the Stage 2 reply.
+format, category, aspect, engine, and caption mode at the top of the Stage 2 reply.
 
 ### Stage 0 - Resolve
 
@@ -113,6 +113,7 @@ template: every value is a decision about this story.
   "transitions": ["<cut>", "<dissolve>", "<...>"],
   "texture": "<grain, paper, scanlines, clean, ...>",
   "caption": "word",
+  "caption_style": "<one line: layout and motion>",
   "assets": "none",
   "seek": {"entry": "index.html"},
   "remotion": {"dir": "video/remotion", "entry": "src/index.ts", "composition": "<name>"},
@@ -125,8 +126,27 @@ exists: `9:16` for `short`, `16:9` for `long`. Keep it unless the user asks for
 another shape; `--plan` fails on a portrait/landscape contradiction. Without
 `meta.json`, choose from `16:9`, `9:16`, `1:1`, `4:5`, `21:9`, or `WxH`.
 
-`caption` is `word`, `sentence`, or `none`. `assets` is `none`, `generated`,
-`downloaded`, or `mixed`.
+`caption` is `word` or `sentence`; captions are mandatory and `none` is rejected.
+`caption_style` is one line naming the layout and motion, for example
+"bottom band, one line, word pop" or "bottom band, full sentence, soft fade".
+`assets` is `none`, `generated`, `downloaded`, or `mixed`.
+
+Caption formats you can write, and when each fits:
+
+| Format | What the viewer sees | Fits |
+|---|---|---|
+| sentence subtitle | the full sentence, bottom, fade or slide | documentary, audiobook, long form |
+| word pop | one word at a time, scale and opacity | reels, TikTok, shorts |
+| karaoke highlight | the full line, the spoken word lit | music, fast narration |
+| typewriter | characters appear left to right | explainer, tech, terminal |
+| mask reveal | the line wiped in by a moving mask | trailer, title sequence |
+| boxed tag | solid box or pill behind the text | busy footage, high contrast |
+| stacked emphasis | two or three words stacked, key word larger | meme-style shorts |
+| lower-third label | name, place, or date in a corner band | documentary, interview |
+
+These are vocabulary, not templates: the episode writes the code. A keyword-only
+treatment is typographic emphasis, not a caption; the caption layer still carries
+the words actually spoken.
 
 Run:
 
@@ -226,6 +246,7 @@ Then **stop and ask the user for approval**. Show, in Indonesian:
 - the concept in one sentence;
 - the engine and why;
 - the aspect and palette;
+- the caption mode and style, `word` or `sentence`, and how the text moves;
 - paths to the three stills;
 - scene count and the intended rhythm;
 - one risk or weak spot you see.
@@ -299,7 +320,7 @@ not render time:
 - **30 fps.** The timeline is frames, not wall-clock time.
 - **A caption never appears before the word it transcribes.**
 - **Nothing meaningful leaves a 4% safe edge.**
-- **The bottom band stays readable** for captions, or captions are off.
+- **The bottom band stays readable.** Captions are always on (`word` or `sentence`); `none` is a rejected direction.
 - **No watermark, end card, intro slate, or logo** unless the user asks.
 - **Never edit the source script or WAV.**
 - **No visual library, template, or example import.** Every episode's art is written
