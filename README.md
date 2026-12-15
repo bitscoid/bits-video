@@ -46,6 +46,7 @@ python scripts/beats.py   <episode>                  # skeleton cut list
 python scripts/pipeline.py <episode> --plan          # validate, render nothing
 python scripts/pipeline.py <episode> --stills 2,120,330 --draft
 python scripts/pipeline.py <episode> --range 20 30 --draft --out proof.mp4
+python scripts/check.py   <episode> --video proof.mp4 --offset 20 --sheet
 # user approves; agent writes video/approval.json
 python scripts/music.py   <episode> --source auto    # -> video/<ep>.wav
 python scripts/pipeline.py <episode> --out episode/video/ep01.mp4

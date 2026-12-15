@@ -206,7 +206,12 @@ Render three stills (one per act) and, when useful, a short proof clip:
 ```bash
 python scripts/pipeline.py <episode> --stills 2,120,330 --draft
 python scripts/pipeline.py <episode> --range 20 30 --draft --out <episode>/video/proof.mp4
+python scripts/check.py <episode> --video <episode>/video/proof.mp4 --offset 20
 ```
+
+`--offset` is where the proof clip starts inside the episode; it lets `check.py`
+measure motion for the scenes the clip actually covers and skip the
+whole-episode duration and sync checks.
 
 Open every still. Check composition, type, contrast, and whether the frame could
 belong to another episode. If it could, the direction is not specific enough.
