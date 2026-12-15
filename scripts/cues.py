@@ -32,6 +32,8 @@ import runtime
 
 SENTENCE_END = re.compile(r"(?<=[.!?…])\s+")
 HARD_BREAK = re.compile(r"\n\s*\n")
+# Narration markers such as <short pause> are directions, not spoken words.
+TAG = re.compile(r"<[^>]{1,60}>")
 # A pause shorter than this is inside a word, not a place a cut can hide.
 MIN_PAUSE = 0.28
 
@@ -54,7 +56,8 @@ def script_sentences(episode: Path) -> list[str]:
     path = episode / "narrator-script.txt"
     if not path.is_file():
         raise SystemExit(f"FAIL: {path} not found")
-    text = path.read_text(encoding="utf-8-sig").strip()
+    text = TAG.sub(" ", path.read_text(encoding="utf-8-sig")).strip()
+    text = re.sub(r"[ \t]+", " ", text)
     paragraphs = [p.strip() for p in HARD_BREAK.split(text) if p.strip()]
     sentences: list[str] = []
     for paragraph in paragraphs:
