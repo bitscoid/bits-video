@@ -274,6 +274,7 @@ def resolve(episode: Path) -> tuple[str, str, str]:
     title = rest[-1] if len(rest) > 1 else "untitled"
     return fmt, category, title
 
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -376,7 +377,7 @@ def main() -> int:
     # A pass that would take longer than a couple of minutes on a laptop is a
     # warning, not a refusal: `--range` / `--segment-seconds` exists for that.
     per_frame = (
-        RENDER_MS_PER_FRAME if renderer == "procedural" else HTML_MS_PER_FRAME
+        PROCEDURAL_MS_PER_FRAME if renderer == "procedural" else HTML_MS_PER_FRAME
     )
     estimate_seconds = duration * per_frame / 1000
     if estimate_seconds > RENDER_WARN_SECONDS:
