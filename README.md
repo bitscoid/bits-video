@@ -43,7 +43,7 @@ shape is not re-decided here.
 ## Use
 
 ```bash
-python scripts/cues.py    <episode> --lang id        # -> cues.json
+python scripts/cues.py    <episode> --lang id        # -> cues.json (cues + word timings)
 # agent writes video/direction.json and edits video/beats.json
 python scripts/beats.py   <episode>                  # skeleton cut list
 python scripts/pipeline.py <episode> --plan          # validate, render nothing

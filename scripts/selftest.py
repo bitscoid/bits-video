@@ -22,6 +22,7 @@ sys.path.insert(0, str(SCRIPTS))
 
 import beats  # noqa: E402
 import check  # noqa: E402
+import cues as cue_mod  # noqa: E402
 import pipeline  # noqa: E402
 import runtime  # noqa: E402
 from drivers import common  # noqa: E402
@@ -141,6 +142,15 @@ with tempfile.TemporaryDirectory(prefix="bits-selftest-") as tmp:
     direction["aspect"] = "9:16"
     problems, _warnings = pipeline.validate(episode, direction, board, [], 10.0)
     assert not any("meta.json" in p for p in problems), problems
+
+# --- word timings for kinetic captions ---------------------------------------
+
+words = [(0.0, 0.40, "Halo,"), (0.45, 0.90, "dunia.")]
+assert len(cue_mod.align(words, ["Halo dunia."], 1.0)) == 1
+assert cue_mod.words_payload(words) == [
+    {"start": 0.0, "end": 0.4, "text": "Halo,"},
+    {"start": 0.45, "end": 0.9, "text": "dunia."},
+], cue_mod.words_payload(words)
 
 # --- validation and sync ------------------------------------------------------
 

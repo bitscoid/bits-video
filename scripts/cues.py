@@ -4,7 +4,8 @@
 The audio is the source of truth: every number in the final video is measured from
 `tts/epNN.wav`, never estimated from a word count. This script writes `cues.json`
 next to `narrator-script.txt`, matching each script sentence to the ASR words that
-carry it.
+carry it. The same file also carries `words` (start, end, text) when ASR ran, so
+scene code can reveal captions word by word instead of guessing.
 
 Usage:
   python cues.py <episode-dir> [--lang id] [--model base] [--force]
@@ -89,6 +90,18 @@ def transcribe(audio_path: Path, lang: str, model_size: str):
             if cleaned:
                 words.append((float(word.start), float(word.end), cleaned))
     return words
+
+
+def words_payload(words) -> list[dict]:
+    """Word-level timings for kinetic captions; empty when ASR did not run."""
+    return [
+        {
+            "start": round(float(start), 3),
+            "end": round(float(end), 3),
+            "text": str(text),
+        }
+        for start, end, text in words
+    ]
 
 
 def align(
@@ -384,6 +397,7 @@ def main() -> int:
 
     duration = runtime.probe_seconds(wav)
     sentences = script_sentences(episode)
+    words: list[tuple[float, float, str]] = []
 
     if args.from_srt:
         cues = from_srt(args.from_srt)
@@ -413,6 +427,7 @@ def main() -> int:
         "source": source,
         "sentences": len(sentences),
         "cues": [asdict(c) for c in cues],
+        "words": words_payload(words),
     }
     out.write_text(
         json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
