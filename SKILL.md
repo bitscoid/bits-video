@@ -55,9 +55,9 @@ format, category, aspect, engine, and caption mode at the top of the Stage 2 rep
 ### Stage 0 - Resolve
 
 Read the format and category from the path. Read the WAV duration with `ffprobe`;
-that number is the timeline. If `<episode>/meta.json` exists, it already records
-the mode, aspect, and ceiling; keep them. Run `python scripts/setup.py` once per
-machine if the toolchain has not been checked yet.
+that number is the timeline. `<episode>/meta.json` records the mode, aspect, and
+ceiling; keep them. Run `python scripts/setup.py` once per machine if the
+toolchain has not been checked yet.
 
 Do **not** ask which engine to use. You choose it in Stage 2 and record why.
 
@@ -121,10 +121,10 @@ template: every value is a decision about this story.
 }
 ```
 
-Fill only the engine block you use. `aspect` is already decided when `meta.json`
-exists: `9:16` for `short`, `16:9` for `long`. Keep it unless the user asks for
-another shape; `--plan` fails on a portrait/landscape contradiction. Without
-`meta.json`, choose from `16:9`, `9:16`, `1:1`, `4:5`, `21:9`, or `WxH`.
+Fill only the engine block you use. `aspect` is decided by `meta.json`: `9:16`
+for `short`, `16:9` for `long`. Keep it unless the user asks for another shape;
+`--plan` fails on a portrait/landscape contradiction. `meta.json` is mandatory
+— `--plan` refuses to run without it.
 
 `caption` defaults to `word` (the `short` / 9:16 feel). Use `sentence` for `long` /
 16:9 pieces, or any time the user asks for calmer captions. Captions are

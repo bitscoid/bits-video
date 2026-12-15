@@ -146,6 +146,11 @@ def validate(
     # shape is already decided; the video stage only fills in the pixels.
     meta = load_json(episode / "meta.json", {}) or {}
     meta_aspect = meta.get("aspect")
+    if not meta_aspect:
+        problems.append(
+            "meta.json is missing or has no aspect; every episode folder must "
+            "carry meta.json written by bits-narasi"
+        )
     if meta_aspect and aspect_size:
         try:
             expected = common.parse_aspect(meta_aspect)

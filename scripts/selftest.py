@@ -158,6 +158,10 @@ assert cue_mod.words_payload(words) == [
 with tempfile.TemporaryDirectory(prefix="bits-selftest-") as tmp:
     episode = Path(tmp) / "stickman" / "horror" / "uji" / "ep01"
     (episode / "video").mkdir(parents=True)
+    (episode / "meta.json").write_text(
+        json.dumps({"mode": "short", "aspect": "1:1", "ceiling": 60}),
+        encoding="utf-8",
+    )
     (episode / "video" / "scene.py").write_text(
         "def render(t, width, height):\n    return None\n", encoding="utf-8"
     )
@@ -257,6 +261,10 @@ def _fixture(root: Path, engine: str) -> Path:
         handle.setframerate(44100)
         handle.writeframes(b"\x00\x00" * 44100 * 2)
     (episode / "narrator-script.txt").write_text("Uji.", encoding="utf-8")
+    (episode / "meta.json").write_text(
+        json.dumps({"mode": "short", "aspect": "1:1", "ceiling": 60}),
+        encoding="utf-8",
+    )
     (episode / "cues.json").write_text(
         json.dumps(
             {

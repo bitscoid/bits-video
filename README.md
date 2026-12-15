@@ -37,8 +37,8 @@ skill's `.venv` and the platform cache directory.
 
 Exactly the folder `bits-narasi` writes. The path carries the format and category;
 `meta.json` carries the mode, aspect, and ceiling it resolved; the WAV carries the
-duration. `meta.json` is optional for older episodes, but when it exists the frame
-shape is not re-decided here.
+duration. The frame shape is decided by `meta.json`; `--plan` refuses to run
+without it.
 
 ## Use
 
