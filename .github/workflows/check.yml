@@ -13,18 +13,22 @@ jobs:
         with:
           python-version: "3.12"
       - name: Compile
-        run: python -m py_compile scripts/*.py
+        run: python -m py_compile scripts/*.py scripts/drivers/*.py
       - name: Self-test
         run: python scripts/selftest.py
-      - name: Template is present and has the seek hook
+      - name: No visual library ships
         run: |
-          test -f scripts/templates/stage.html
-          grep -q "window.seek" scripts/templates/stage.html
+          test ! -d references
+          test ! -d scripts/templates
+          for f in scripts/plan.py scripts/render.py scripts/html_renderer.py; do
+            test ! -e "$f" || { echo "$f must not ship"; exit 1; }
+          done
       - name: Setup reports its state
         run: python scripts/setup.py --check || test $? -eq 1
       - name: CLI help works without a browser
         run: |
           python scripts/cues.py --help
-          python scripts/plan.py --help
-          python scripts/render.py --help
+          python scripts/beats.py --help
+          python scripts/pipeline.py --help
+          python scripts/check.py --help
           python scripts/music.py --help
