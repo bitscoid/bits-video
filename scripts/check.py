@@ -121,8 +121,30 @@ def motion_report(
         pad = min(0.35, duration * 0.2)
         first, last = start + pad - offset, end - pad - offset
         if last - first < 0.2:
-            first, last = start + 0.1, end - 0.1
-        diff = mean_abs_diff(_grab(video, first), _grab(video, last))
+            first, last = start + 0.1 - offset, end - 0.1 - offset
+        limit = (window - 0.05) if window is not None else None
+        if limit is not None:
+            first = max(0.0, min(first, limit))
+            last = max(0.0, min(last, limit))
+        if last - first < 0.1:
+            results.append(
+                {
+                    "i": scene.get("i"),
+                    "start": start,
+                    "end": end,
+                    "diff": None,
+                    "note": "outside the proof clip",
+                }
+            )
+            continue
+        a, b = _grab(video, first), _grab(video, last)
+        if not a or not b:
+            failures.append(
+                f"scene {scene.get('i', '?')} could not be sampled "
+                f"({first:.2f}-{last:.2f} s)"
+            )
+            continue
+        diff = mean_abs_diff(a, b)
         results.append(
             {"i": scene.get("i"), "start": start, "end": end, "diff": round(diff, 3)}
         )
