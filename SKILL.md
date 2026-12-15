@@ -279,7 +279,10 @@ python scripts/pipeline.py <episode> --out <episode>/video/ep01.mp4
 `music.py` writes `video/<ep>.wav`, ducked under the narration and mastered to
 -14 LUFS. Use `--source none` for narration only. A user-supplied
 `audio/music.*` always wins. A downloaded CC0 track records its credit in
-`video/credits.txt`.
+`video/credits.txt`. A CC-BY track is never downloaded automatically: that
+license needs attribution in the description readers see. If the user supplies
+one, put the required credit in `video/credits.txt` yourself and confirm it with
+them before delivery.
 
 For a long episode, pass `--segment-seconds 600`; each segment is rendered
 separately and joined, then the WAV is muxed once.

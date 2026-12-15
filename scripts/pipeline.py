@@ -151,6 +151,12 @@ def validate(
             "meta.json is missing or has no aspect; every episode folder must "
             "carry meta.json written by bits-narasi"
         )
+    ceiling = meta.get("ceiling")
+    if isinstance(ceiling, (int, float)) and duration > ceiling + 0.5:
+        warnings.append(
+            f"the WAV runs {duration:.2f} s, past meta.json ceiling {ceiling} s; "
+            "ask bits-narasi to split the episode"
+        )
     if meta_aspect and aspect_size:
         try:
             expected = common.parse_aspect(meta_aspect)

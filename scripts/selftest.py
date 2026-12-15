@@ -143,6 +143,8 @@ with tempfile.TemporaryDirectory(prefix="bits-selftest-") as tmp:
     direction["aspect"] = "9:16"
     problems, _warnings = pipeline.validate(episode, direction, board, [], 10.0)
     assert not any("meta.json" in p for p in problems), problems
+    _problems, warnings = pipeline.validate(episode, direction, board, [], 75.0)
+    assert any("ceiling" in w for w in warnings), warnings
 
 # --- word timings for kinetic captions ---------------------------------------
 
