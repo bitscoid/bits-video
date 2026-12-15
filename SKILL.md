@@ -126,8 +126,10 @@ exists: `9:16` for `short`, `16:9` for `long`. Keep it unless the user asks for
 another shape; `--plan` fails on a portrait/landscape contradiction. Without
 `meta.json`, choose from `16:9`, `9:16`, `1:1`, `4:5`, `21:9`, or `WxH`.
 
-`caption` is `word` or `sentence`; captions are mandatory and `none` is rejected.
-`caption_style` is one line naming the layout and motion, for example
+`caption` defaults to `word` (the `short` / 9:16 feel). Use `sentence` for `long` /
+16:9 pieces, or any time the user asks for calmer captions. Captions are
+mandatory; there is no off switch.
+`caption_style` names the layout and motion in one line, for example
 "bottom band, one line, word pop" or "bottom band, full sentence, soft fade".
 `assets` is `none`, `generated`, `downloaded`, or `mixed`.
 
@@ -320,7 +322,8 @@ not render time:
 - **30 fps.** The timeline is frames, not wall-clock time.
 - **A caption never appears before the word it transcribes.**
 - **Nothing meaningful leaves a 4% safe edge.**
-- **The bottom band stays readable.** Captions are always on (`word` or `sentence`); `none` is a rejected direction.
+- **Captions are always on.** `caption` is `word` (default) or `sentence`, and the
+  bottom band stays readable.
 - **No watermark, end card, intro slate, or logo** unless the user asks.
 - **Never edit the source script or WAV.**
 - **No visual library, template, or example import.** Every episode's art is written

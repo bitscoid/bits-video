@@ -184,7 +184,7 @@ with tempfile.TemporaryDirectory(prefix="bits-selftest-") as tmp:
     problems, warnings = pipeline.validate(episode, direction, board, cues_list, 10.0)
     assert not problems, problems
     assert any("approval" in warning for warning in warnings), warnings
-    direction["caption"] = "none"
+    direction["caption"] = ""
     problems, _warnings = pipeline.validate(episode, direction, board, cues_list, 10.0)
     assert any("captions are mandatory" in p for p in problems), problems
     direction["caption"] = "word"
@@ -324,7 +324,7 @@ def render(t, width, height):
                         "intent": "test",
                         "caption": "",
                         "device": "rectangle",
-                        "camera": "none",
+                        "camera": "",
                         "transition": "cut",
                     }
                 ],
