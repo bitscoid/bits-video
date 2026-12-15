@@ -26,7 +26,7 @@ VENV_PY = VENV / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 _REEXEC = "BITS_VIDEO_REEXEC"
 MIN_DEPS = ("numpy",)
 # Import name -> pip name, because Pillow is imported as PIL and faster-whisper as
-# faster_whisper. `playwright` is the html renderer; it needs a browser download too.
+# faster_whisper. `playwright` is the seek engine; it needs a browser download too.
 PIP_NAMES = {
     "numpy": "numpy",
     "faster_whisper": "faster-whisper",
@@ -245,7 +245,7 @@ def read_wav_16k(path: Path):
 def ensure_playwright_browser(install: bool = True) -> str:
     """Return 'ready' when a Chromium Playwright can launch, else a short status.
 
-    The `html` renderer needs a browser binary, which `pip install playwright` does
+    The `seek` engine needs a browser binary, which `pip install playwright` does
     not fetch. Try the bundled Chromium, then a system Chrome, and only download when
     `install` is set, so a check on a ready machine never touches the network.
     """

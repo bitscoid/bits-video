@@ -67,10 +67,10 @@ def report(install: bool) -> int:
     print("bits-video readiness\n")
     problems: list[str] = []
 
-    python_ok = sys.version_info >= (3, 9)
+    python_ok = sys.version_info >= (3, 10)
     print(
         f"  python      {sys.version.split()[0]}"
-        f"{'' if python_ok else '  <-- needs 3.9+'}"
+        f"{'' if python_ok else '  <-- needs 3.10+'}"
     )
 
     ffmpeg, ffprobe = runtime.ffmpeg_path(), runtime.ffprobe_path()
@@ -105,14 +105,22 @@ def report(install: bool) -> int:
     browser = runtime.ensure_playwright_browser(install=install)
     print(f"  browser     {browser}")
     if browser != "ready" and not browser.startswith("ready"):
-        problems.append(f"browser for the html renderer: {browser}")
+        problems.append(f"browser for the seek engine: {browser}")
 
+    node = ""
+    npm = ""
+    npx = ""
     try:
         result = subprocess.run(["node", "--version"], capture_output=True, text=True)
         node = result.stdout.strip() if result.returncode == 0 else ""
     except OSError:
         node = ""
-    print(f"  node        {node or 'MISSING (only the html adapter needs it)'}")
+    npm = shutil.which("npm") or ""
+    npx = shutil.which("npx") or ""
+    print(f"  node        {node or 'MISSING (remotion/command engines need it)'}")
+    print(
+        f"  npm/npx     {'ok' if npm and npx else 'MISSING (remotion/command engines)'}"
+    )
 
     print()
     if problems:

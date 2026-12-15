@@ -266,16 +266,17 @@ def main() -> int:
     runtime.require_ffmpeg()
 
     episode = args.episode.resolve()
-    board_path = episode / "storyboard.json"
-    board = (
-        json.loads(board_path.read_text(encoding="utf-8"))
-        if board_path.is_file()
+    work = episode / "video"
+    direction = (
+        json.loads((work / "direction.json").read_text(encoding="utf-8"))
+        if (work / "direction.json").is_file()
         else {}
     )
-    category = board.get("category", "neutral")
+    category = direction.get("category") or (
+        episode.parts[-3] if len(episode.parts) >= 3 else "neutral"
+    )
     duration = episode_duration(episode)
 
-    work = episode / "video"
     final = work / f"{episode.name}.wav"
 
     if args.source == "none":

@@ -3,44 +3,50 @@
 ## Before a pull request
 
 ```bash
-python -m py_compile scripts/*.py
+python -m py_compile scripts/*.py scripts/drivers/*.py
 python scripts/selftest.py
+python scripts/selftest.py --full   # renders a tiny synthetic episode; needs ffmpeg
 ```
 
-`selftest.py` is the gate. It asserts the format table, the category table, the
-renderer map, the doc tables that mirror them, the shot planner behaviour, and the
-portability rule (no tracked file may contain an absolute path from one machine).
-CI runs the same file, so a green local run means a green CI run.
+`selftest.py` is the gate. It asserts the skill has no visual library, the engine
+contracts are intact, the beat planner cuts on pauses, the approval gate refuses a
+full render, and no tracked file contains an absolute path from one machine.
 
-## Changing a table
+## The line that must not move
 
-`scripts/plan.py` holds `FORMATS` and `CATEGORY_STYLE`. They must stay in step with
-`bits-narasi`'s `check_script.py`: 12 formats, 23 categories. When `bits-narasi` adds
-one, add it here and to `references/style-guide.md` in the same pull request, or
-`selftest.py` fails on purpose.
+The skill owns mechanics: timing, drivers, muxing, checks, approval. The episode
+owns art: direction, palette, type, scene code, assets. A pull request that adds a
+shared motif, palette table, shot recipe, HTML template, or example episode is
+rejected even if it looks good. Those become a house style, and a house style is
+what this skill exists to avoid.
 
-## Changing a renderer
+## Changing a driver
 
-Each adapter must keep the contract in `references/renderers.md`: accept
-`storyboard.json` and `cues.json`, produce frames for an exact time range, honour
-`--draft` and `--range`, never invent a duration, and fail with the install command
-when its dependency is missing. `render.py` owns verification, not the adapter.
+Every driver keeps the same contract:
 
-## Adding a format to the browser adapter
+1. `render(episode, direction, beats, cues, out, start, end, size, draft)` writes a
+   **video-only** MP4 for the exact span.
+2. `stills(episode, direction, beats, cues, times, size, out_dir, draft)` writes PNGs.
+3. A frame is a pure function of `t`; no wall-clock animation.
+4. Never invent a duration. The WAV is the timeline.
+5. Missing dependencies fail with the exact install command.
 
-1. Add the CSS block keyed by `.stage[data-format="<slug>"]` in
-   `scripts/templates/stage.html`.
-2. Add the case in `contentFor()`.
-3. Point the format at `html` in `plan.py`.
-4. Run `selftest.py`: it fails until the template has a block for every `html` format.
+`pipeline.py` owns muxing and verification, never the driver.
+
+## Adding an engine
+
+Add a module under `scripts/drivers/`, register it in `pipeline.ENGINES`, document
+its episode-side contract in `SKILL.md`, and add a `--full` selftest that renders a
+two-second synthetic clip. Do not add a template for it; the episode writes its own
+project.
 
 ## House style
 
-Python 3.9+, stdlib first, no new dependency without a reason written in the file
-that needs it. Comments explain a decision or a trap, never restate the code. Every
-non-obvious fix leaves a short note saying what broke, so the next person does not
-relearn it.
+Python 3.10+, stdlib first. Comments explain a decision or a trap, never restate the
+code. A non-obvious fix leaves a short note saying what broke. No new dependency
+without a reason written in the file that needs it.
 
 ## Commit messages
 
-One line, imperative, what changed and why: `fix: resample WAV to 16 kHz before ASR`.
+One line, imperative, what changed and why: `refactor: replace shot library with
+agent-authored scene code`.

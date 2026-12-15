@@ -1,149 +1,168 @@
 #!/usr/bin/env python3
-"""Assert the tables, the docs, and the portability rules still agree.
+"""Assert the skill still has no visual library and the contracts still hold.
 
-Run after changing any table. CI runs the same file. Stdlib only, so it works
-before the venv exists.
+Run after changing a driver, the beat planner, or the approval gate. Stdlib only
+for the structural checks; `--full` renders two small synthetic episodes and needs
+ffmpeg (plus Playwright for the seek engine).
 """
 
+from __future__ import annotations
+
+import argparse
+import json
 import re
 import sys
+import tempfile
+import wave
 from pathlib import Path
 
 SKILL = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(SKILL / "scripts"))
+SCRIPTS = SKILL / "scripts"
+sys.path.insert(0, str(SCRIPTS))
 
-import plan  # noqa: E402
-import render  # noqa: E402
+import beats  # noqa: E402
+import check  # noqa: E402
+import pipeline  # noqa: E402
+import runtime  # noqa: E402
+from drivers import common  # noqa: E402
 
-# --- tables -------------------------------------------------------------------
+# --- no visual library --------------------------------------------------------
 
-assert len(plan.FORMATS) == 12, len(plan.FORMATS)
-assert set(plan.FORMATS) == {
-    "asmr",
-    "audiobook",
-    "caption",
-    "comic",
-    "documentary",
-    "explainer",
-    "monologue",
-    "picture-book",
-    "stickman",
-    "trailer",
-    "visual-novel",
-    "whiteboard",
-}, sorted(plan.FORMATS)
-
-assert len(plan.CATEGORY_STYLE) == 23, len(plan.CATEGORY_STYLE)
-assert "history" in plan.CATEGORY_STYLE, (
-    "history must be styled like any other category"
+BANNED = (
+    "scripts/motifs.py",
+    "scripts/looks.py",
+    "scripts/motion_plan.py",
+    "scripts/motion_renderer.py",
+    "scripts/html_renderer.py",
+    "scripts/plan.py",
+    "scripts/render.py",
+    "scripts/templates",
+    "references",
 )
+for relative in BANNED:
+    path = SKILL / relative
+    assert not path.exists(), f"{relative} must not ship; it turns into a template"
 
-for fmt, (renderer, per_minute, palette) in plan.FORMATS.items():
-    assert renderer in {"procedural", "html"}, (fmt, renderer)
-    assert 1 <= per_minute <= 30, (fmt, per_minute)
-    assert palette, fmt
+for required in (
+    "SKILL.md",
+    "scripts/cues.py",
+    "scripts/beats.py",
+    "scripts/pipeline.py",
+    "scripts/check.py",
+    "scripts/music.py",
+    "scripts/selftest.py",
+    "scripts/drivers/seek.py",
+    "scripts/drivers/procedural.py",
+    "scripts/drivers/remotion.py",
+    "scripts/drivers/command.py",
+    "scripts/drivers/common.py",
+):
+    assert (SKILL / required).is_file(), f"missing {required}"
 
-# Every format on the bits-narasi side must have a renderer here, and vice versa.
-NARASI_FORMATS = {
-    "asmr",
-    "audiobook",
-    "caption",
-    "comic",
-    "documentary",
-    "explainer",
-    "monologue",
-    "picture-book",
-    "stickman",
-    "trailer",
-    "visual-novel",
-    "whiteboard",
-}
-assert set(plan.FORMATS) == NARASI_FORMATS, {
-    "missing here": sorted(NARASI_FORMATS - set(plan.FORMATS)),
-    "unknown here": sorted(set(plan.FORMATS) - NARASI_FORMATS),
-}
+skill_text = (SKILL / "SKILL.md").read_text(encoding="utf-8")
+for engine in ("seek", "procedural", "remotion", "command"):
+    assert f"`{engine}`" in skill_text, f"SKILL.md does not document {engine}"
+assert "approval.json" in skill_text
+assert "No visual library" in skill_text or "no visual library" in skill_text
 
-# --- docs mirror the code -----------------------------------------------------
+# --- sizing and text ----------------------------------------------------------
 
-style_doc = (SKILL / "references" / "style-guide.md").read_text(encoding="utf-8")
-documented = set(re.findall(r"\| `([a-z-]+)` \|", style_doc))
-documented |= set(re.findall(r"^\| `([a-z-]+)` \|", style_doc, re.MULTILINE))
-missing = set(plan.CATEGORY_STYLE) - documented
-assert not missing, {"categories absent from style-guide.md": sorted(missing)}
+assert common.FPS == 30
+assert common.parse_aspect("16:9") == (1920, 1080)
+assert common.parse_aspect("9:16") == (1080, 1920)
+assert common.parse_aspect("1:1") == (1080, 1080)
+assert common.parse_aspect("640x360") == (640, 360)
+assert common.parse_aspect("16:9", draft=True) == (960, 540)
+assert beats.clean("  <short pause>  halo   dunia ") == "halo dunia"
 
-renderer_doc = (SKILL / "references" / "renderers.md").read_text(encoding="utf-8")
-for renderer in {"procedural", "html"}:
-    assert f"`{renderer}`" in renderer_doc, renderer
-# Each format must be listed under the adapter it names, so the map and the doc
-# cannot drift apart.
-for fmt, (renderer, _per_minute, _palette) in plan.FORMATS.items():
-    section = renderer_doc.split(f"## `{renderer}`")[-1]
-    assert f"`{fmt}`" in section.split("## ")[0], {
-        f"{fmt} renders with {renderer} but renderers.md does not list it there"
-    }
+# --- beat planner -------------------------------------------------------------
 
-# The browser adapter is real: the template it drives must exist and expose seek().
-template = (SKILL / "scripts" / "templates" / "stage.html").read_text(encoding="utf-8")
-assert "window.seek" in template, "stage.html must expose window.seek for the renderer"
-for fmt in {f for f, (r, _, _) in plan.FORMATS.items() if r == "html"}:
-    assert f'data-format="{fmt}"' in template, f"stage.html has no CSS for {fmt}"
+cues = [
+    {"start": 0.0, "end": 1.0, "text": "satu"},
+    {"start": 1.5, "end": 3.0, "text": "dua"},
+    {"start": 3.5, "end": 5.0, "text": "tiga"},
+    {"start": 5.5, "end": 7.0, "text": "empat"},
+    {"start": 7.5, "end": 9.0, "text": "lima"},
+]
+scenes, warnings = beats.build_scenes(10.0, cues, min_shot=2.0, max_shot=4.5)
+assert scenes[0]["start"] == 0.0
+assert abs(scenes[-1]["end"] - 10.0) < 1e-6
+for scene in scenes:
+    assert scene["end"] > scene["start"], scene
+    assert scene["intent"] == ""
+for index, scene in enumerate(scenes):
+    boundary = scene["start"]
+    if index == 0:
+        continue
+    # A cut must not land inside a spoken sentence.
+    for cue in cues:
+        assert not (cue["start"] < boundary < cue["end"]), (boundary, cue)
 
-# Orientation is a decision, not a guess: every format is either explicitly
-# vertical or explicitly landscape.
-assert render.VERTICAL_FORMATS <= set(plan.FORMATS), sorted(
-    render.VERTICAL_FORMATS - set(plan.FORMATS)
-)
+# --- approval gate ------------------------------------------------------------
 
-# The render must pick a mixed track when one exists, else the raw narration.
-import tempfile  # noqa: E402
-
-with tempfile.TemporaryDirectory() as tmp:
-    episode = Path(tmp) / "ep01"
+with tempfile.TemporaryDirectory(prefix="bits-selftest-") as tmp:
+    episode = Path(tmp) / "stickman" / "horror" / "uji" / "ep01"
     (episode / "video").mkdir(parents=True)
     (episode / "tts").mkdir()
     (episode / "tts" / "ep01.wav").write_bytes(b"")
-    assert (
-        render.pick_audio(episode, {"audio": "tts/ep01.wav"})
-        == episode / "tts" / "ep01.wav"
+    assert pipeline.resolve_episode(episode) == ("stickman", "horror", "uji")
+    approved, _payload = pipeline.approval_state(episode)
+    assert not approved
+    (episode / "video" / "approval.json").write_text(
+        json.dumps({"approved": True}), encoding="utf-8"
     )
-    (episode / "video" / "ep01.wav").write_bytes(b"")
-    assert (
-        render.pick_audio(episode, {"audio": "tts/ep01.wav"})
-        == episode / "video" / "ep01.wav"
+    approved, _payload = pipeline.approval_state(episode)
+    assert approved
+
+# --- validation and sync ------------------------------------------------------
+
+with tempfile.TemporaryDirectory(prefix="bits-selftest-") as tmp:
+    episode = Path(tmp) / "stickman" / "horror" / "uji" / "ep01"
+    (episode / "video").mkdir(parents=True)
+    (episode / "video" / "scene.py").write_text(
+        "def render(t, width, height):\n    return None\n", encoding="utf-8"
     )
+    direction = {
+        "engine": "procedural",
+        "aspect": "1:1",
+        "concept": "a test",
+        "palette": {"bg": "#000000", "fg": "#111111", "accent": "#222222"},
+        "caption": "word",
+    }
+    board = {
+        "fps": 30,
+        "duration": 10.0,
+        "scenes": [
+            {"i": 0, "start": 0.0, "end": 5.0, "intent": "a"},
+            {"i": 1, "start": 5.0, "end": 10.0, "intent": "b"},
+        ],
+    }
+    problems, warnings = pipeline.validate(episode, direction, board, [], 10.0)
+    assert not problems, problems
+    assert any("approval" in warning for warning in warnings), warnings
 
-# --- behaviour (no audio needed) ---------------------------------------------
+    direction["engine"] = "nope"
+    problems, _warnings = pipeline.validate(episode, direction, board, [], 10.0)
+    assert any("engine" in problem for problem in problems)
 
-# A caption must never be scheduled before the speech that carries it.
-cues = [
-    {"index": 0, "text": "a", "start": 0.0, "end": 1.0, "source": "asr"},
-    {"index": 1, "text": "b", "start": 1.2, "end": 2.0, "source": "asr"},
-]
-assert render.sync_problems(cues, {}) == []
+assert pipeline.sync_problems(
+    [
+        {"start": 0.0, "end": 1.0},
+        {"start": 0.5, "end": 2.0},
+    ],
+    3.0,
+)
+assert not pipeline.sync_problems(
+    [{"start": 0.0, "end": 1.0}, {"start": 1.2, "end": 2.0}], 3.0
+)
 
-# Cut times are pushed into a real pause, not left mid-syllable.
-gaps = [(1.9, 2.3)]
-assert plan.snap(2.0, gaps) == 2.1, plan.snap(2.0, gaps)
-assert plan.snap(2.05, gaps) == 2.1, plan.snap(2.05, gaps)
+# --- pixel diff ---------------------------------------------------------------
 
-# Shot building never emits a sub-minimum shot in the middle of the film.
-shots = plan.build(30.0, 8, gaps, cues)
-for i, shot in enumerate(shots):
-    if i not in (0, len(shots) - 1):
-        assert shot["duration"] >= plan.MIN_SHOT - 0.01, shot
-
-# The path contract: <format>/<category>/<title>/epNN.
-import tempfile  # noqa: E402
-
-with tempfile.TemporaryDirectory() as tmp:
-    episode = Path(tmp) / "stickman" / "horror" / "zombie-di-kos" / "ep01"
-    episode.mkdir(parents=True)
-    assert plan.resolve(episode) == ("stickman", "horror", "zombie-di-kos")
+assert check.mean_abs_diff(b"\x00\x00", b"\x00\x00") == 0.0
+assert check.mean_abs_diff(b"\x00\x00", b"\x10\x10") == 16.0
 
 # --- portability --------------------------------------------------------------
 
-# The skill must work from any install path on any machine, so no tracked file may
-# contain an absolute path that only exists on this one.
 ALLOWED_PREFIXES = (
     "/usr/bin",
     "/usr/local/bin",
@@ -172,11 +191,174 @@ for path in SKILL.rglob("*"):
                 )
 assert not OFFENDERS, OFFENDERS
 
-# Skill scripts must locate the skill through __file__, never a fixed directory.
 runtime_src = (SKILL / "scripts" / "runtime.py").read_text(encoding="utf-8")
 assert "Path(__file__)" in runtime_src
 
-print(
-    f"ok: {len(plan.FORMATS)} formats, {len(plan.CATEGORY_STYLE)} categories, "
-    f"2 renderers"
-)
+# --- optional end-to-end ------------------------------------------------------
+
+
+def _fixture(root: Path, engine: str) -> Path:
+    episode = root / "stickman" / "test" / "fixture" / "ep01"
+    (episode / "video").mkdir(parents=True, exist_ok=True)
+    (episode / "tts").mkdir(exist_ok=True)
+    with wave.open(str(episode / "tts" / "ep01.wav"), "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(44100)
+        handle.writeframes(b"\x00\x00" * 44100 * 2)
+    (episode / "narrator-script.txt").write_text("Uji.", encoding="utf-8")
+    (episode / "cues.json").write_text(
+        json.dumps(
+            {
+                "duration": 2.0,
+                "cues": [{"index": 0, "text": "Uji.", "start": 0.1, "end": 1.8}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    direction = {
+        "format": "stickman",
+        "category": "test",
+        "aspect": "1:1",
+        "engine": engine,
+        "why": "selftest",
+        "concept": "a moving rectangle",
+        "palette": {"bg": "#101020", "fg": "#f0b040", "accent": "#f0b040"},
+        "caption": "none",
+        "assets": "none",
+    }
+    if engine == "seek":
+        direction["seek"] = {"entry": "index.html"}
+        (episode / "video" / "index.html").write_text(
+            """<!doctype html><meta charset="utf-8">
+<style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101020}
+#box{position:absolute;left:0;top:40%;width:30%;height:20%;background:#f0b040}</style>
+<div id="box"></div>
+<script>
+window.DURATION = 2;
+window.seek = (t) => {
+  const x = (t % 2) / 2 * 70;
+  document.getElementById('box').style.transform = `translateX(${x}vw)`;
+};
+</script>""",
+            encoding="utf-8",
+        )
+    else:
+        direction["engine"] = "procedural"
+        (episode / "video" / "scene.py").write_text(
+            """from PIL import Image, ImageDraw
+
+def render(t, width, height):
+    image = Image.new("RGB", (width, height), (16, 16, 32))
+    draw = ImageDraw.Draw(image)
+    x = int((t % 2) / 2 * width)
+    draw.rectangle([x, height // 3, x + width // 4, height // 2], fill=(240, 176, 64))
+    return image
+""",
+            encoding="utf-8",
+        )
+    (episode / "video" / "direction.json").write_text(
+        json.dumps(direction, ensure_ascii=False), encoding="utf-8"
+    )
+    (episode / "video" / "beats.json").write_text(
+        json.dumps(
+            {
+                "fps": 30,
+                "duration": 2.0,
+                "scenes": [
+                    {
+                        "i": 0,
+                        "start": 0.0,
+                        "end": 2.0,
+                        "intent": "test",
+                        "caption": "",
+                        "device": "rectangle",
+                        "camera": "none",
+                        "transition": "cut",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    return episode
+
+
+def _full() -> None:
+    _, _ = runtime.require_ffmpeg()
+    try:
+        import PIL  # noqa: F401
+    except ImportError:
+        print("skip: Pillow not installed")
+        return
+    with tempfile.TemporaryDirectory(prefix="bits-selftest-full-") as tmp:
+        root = Path(tmp)
+        episode = _fixture(root, "procedural")
+        direction, board, cues, wav, duration = pipeline.load_episode(episode)
+        out = episode / "video" / "test.mp4"
+        code = pipeline.render_episode(
+            episode,
+            direction,
+            board,
+            cues,
+            wav,
+            duration,
+            out,
+            0.0,
+            2.0,
+            True,
+            None,
+            None,
+            None,
+            0.0,
+            True,
+        )
+        assert code == 0, "procedural fixture failed"
+        assert common.has_audio(out)
+        assert abs((runtime.probe_seconds(out) or 0) - 2.0) < 0.3
+
+        status = runtime.ensure_playwright_browser(install=False)
+        if not status.startswith("ready"):
+            print(f"skip seek fixture: {status}")
+            return
+        seek_episode = _fixture(root, "seek")
+        direction, board, cues, wav, duration = pipeline.load_episode(seek_episode)
+        seek_out = seek_episode / "video" / "test.mp4"
+        code = pipeline.render_episode(
+            seek_episode,
+            direction,
+            board,
+            cues,
+            wav,
+            duration,
+            seek_out,
+            0.0,
+            2.0,
+            True,
+            None,
+            None,
+            None,
+            0.0,
+            True,
+        )
+        assert code == 0, "seek fixture failed"
+        assert common.has_audio(seek_out)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--full", action="store_true", help="render two tiny synthetic episodes"
+    )
+    args = parser.parse_args()
+    if args.full:
+        _full()
+    print(
+        "ok: no visual library, 4 engine contracts, pause-aware beats, "
+        "approval gate, portability"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
