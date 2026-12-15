@@ -114,6 +114,34 @@ with tempfile.TemporaryDirectory(prefix="bits-selftest-") as tmp:
     approved, _payload = pipeline.approval_state(episode)
     assert approved
 
+# --- meta.json decides the frame shape ----------------------------------------
+
+with tempfile.TemporaryDirectory(prefix="bits-selftest-") as tmp:
+    episode = Path(tmp) / "stickman" / "horror" / "uji" / "ep01"
+    (episode / "video").mkdir(parents=True)
+    (episode / "meta.json").write_text(
+        json.dumps({"mode": "short", "aspect": "9:16", "ceiling": 60}),
+        encoding="utf-8",
+    )
+    direction = {
+        "engine": "command",
+        "aspect": "16:9",
+        "concept": "test",
+        "palette": {"bg": "#000000"},
+        "caption": "none",
+        "render": {"command": ["true", "{out}"]},
+    }
+    board = {
+        "fps": 30,
+        "duration": 10.0,
+        "scenes": [{"i": 0, "start": 0.0, "end": 2.0}],
+    }
+    problems, _warnings = pipeline.validate(episode, direction, board, [], 10.0)
+    assert any("meta.json" in p for p in problems), problems
+    direction["aspect"] = "9:16"
+    problems, _warnings = pipeline.validate(episode, direction, board, [], 10.0)
+    assert not any("meta.json" in p for p in problems), problems
+
 # --- validation and sync ------------------------------------------------------
 
 with tempfile.TemporaryDirectory(prefix="bits-selftest-") as tmp:

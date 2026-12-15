@@ -109,6 +109,15 @@ def approval_state(episode: Path) -> tuple[bool, dict]:
     return bool(payload.get("approved")), payload
 
 
+def orientation(size: tuple[int, int]) -> str:
+    width, height = size
+    if width > height:
+        return "landscape"
+    if height > width:
+        return "portrait"
+    return "square"
+
+
 def validate(
     episode: Path, direction: dict, beats: dict, cues: list[dict], duration: float
 ) -> tuple[list[str], list[str]]:
@@ -123,13 +132,36 @@ def validate(
             f"direction.engine is {engine!r}; expected one of {', '.join(ENGINES)}"
         )
     aspect = direction.get("aspect")
+    aspect_size = None
     if not aspect:
         problems.append("direction.aspect is missing")
     else:
         try:
-            common.parse_aspect(aspect)
+            aspect_size = common.parse_aspect(aspect)
         except SystemExit as error:
             problems.append(str(error).replace("FAIL: ", ""))
+
+    # bits-narasi writes meta.json beside the script. When it is there, the frame
+    # shape is already decided; the video stage only fills in the pixels.
+    meta = load_json(episode / "meta.json", {}) or {}
+    meta_aspect = meta.get("aspect")
+    if meta_aspect and aspect_size:
+        try:
+            expected = common.parse_aspect(meta_aspect)
+        except SystemExit:
+            warnings.append(f"meta.json aspect {meta_aspect!r} is not a usable ratio")
+        else:
+            if orientation(aspect_size) != orientation(expected):
+                problems.append(
+                    f"direction.aspect {aspect!r} is {orientation(aspect_size)} but "
+                    f"meta.json says {meta_aspect!r} ({orientation(expected)}); "
+                    "the episode folder decides the frame shape"
+                )
+            elif aspect_size != expected:
+                warnings.append(
+                    f"direction.aspect {aspect!r} differs from meta.json "
+                    f"{meta_aspect!r}"
+                )
     if not direction.get("concept"):
         warnings.append("direction.concept is empty; the visual idea is undocumented")
     if not direction.get("palette"):
@@ -371,6 +403,12 @@ def plan(
     engine = direction.get("engine", "?")
     approved, payload = approval_state(episode)
     print(f"episode: {title}   format: {fmt or '?'}   category: {category or '?'}")
+    meta = load_json(episode / "meta.json", {}) or {}
+    if meta:
+        print(
+            f"meta: mode {meta.get('mode', '?')}   aspect {meta.get('aspect', '?')}   "
+            f"ceiling {meta.get('ceiling', '?')} s"
+        )
     print(f"duration: {duration:.2f} s   aspect: {direction.get('aspect', '?')}")
     print(f"engine: {engine}   approved: {'yes' if approved else 'no'}")
     if direction.get("why"):

@@ -31,11 +31,14 @@ skill's `.venv` and the platform cache directory.
 
 ```
 <format>/<category>/<title>/ep01/narrator-script.txt
+<format>/<category>/<title>/ep01/meta.json
 <format>/<category>/<title>/ep01/tts/ep01.wav
 ```
 
 Exactly the folder `bits-narasi` writes. The path carries the format and category;
-the WAV carries the duration.
+`meta.json` carries the mode, aspect, and ceiling it resolved; the WAV carries the
+duration. `meta.json` is optional for older episodes, but when it exists the frame
+shape is not re-decided here.
 
 ## Use
 
