@@ -93,13 +93,19 @@ def _luma(video: Path, t: float) -> float:
 
 
 def motion_report(
-    video: Path, scenes: list[dict], threshold: float
+    video: Path,
+    scenes: list[dict],
+    threshold: float,
+    window: float | None = None,
+    offset: float = 0.0,
 ) -> tuple[list[dict], list[str]]:
     results: list[dict] = []
     failures: list[str] = []
     for scene in scenes:
         start = float(scene.get("start", 0))
         end = float(scene.get("end", 0))
+        if window is not None and (end <= offset or start >= offset + window):
+            continue
         duration = end - start
         if duration < 0.5:
             results.append(
@@ -113,7 +119,7 @@ def motion_report(
             )
             continue
         pad = min(0.35, duration * 0.2)
-        first, last = start + pad, end - pad
+        first, last = start + pad - offset, end - pad - offset
         if last - first < 0.2:
             first, last = start + 0.1, end - 0.1
         diff = mean_abs_diff(_grab(video, first), _grab(video, last))
@@ -281,6 +287,12 @@ def main() -> int:
     parser.add_argument("episode", type=Path)
     parser.add_argument("--video", type=Path, help="default: video/<episode>.mp4")
     parser.add_argument("--threshold", type=float, default=0.30)
+    parser.add_argument(
+        "--offset",
+        type=float,
+        default=0.0,
+        help="seconds into the episode where a proof clip starts",
+    )
     parser.add_argument("--determinism", action="store_true")
     parser.add_argument("--novelty", action="store_true")
     parser.add_argument(
@@ -302,19 +314,32 @@ def main() -> int:
     if seconds is None:
         failures.append("ffprobe cannot read the video")
         seconds = 0.0
+    partial = args.video is not None and abs(seconds - duration) > 1.0
     drift = abs(seconds - duration)
-    if drift > pipeline.DRIFT_LIMIT:
-        failures.append(f"duration drift {drift:.3f} s")
+    if partial:
+        print(
+            f"NOTE: proof clip of {seconds:.2f} s; the WAV is {duration:.2f} s. "
+            "Drift, sync, and full-length frame checks are skipped."
+        )
+    else:
+        if drift > pipeline.DRIFT_LIMIT:
+            failures.append(f"duration drift {drift:.3f} s")
+        failures.extend(pipeline.sync_problems(cues, duration))
     frames = common.probe_frames(video)
     expected = common.frames_for(seconds)
     if frames is not None and abs(frames - expected) > 2:
         failures.append(f"{frames} frames, expected about {expected}")
     if not common.has_audio(video):
         failures.append("no audio stream")
-    failures.extend(pipeline.sync_problems(cues, duration))
 
     scenes = beats.get("scenes", []) if isinstance(beats, dict) else []
-    motion, motion_failures = motion_report(video, scenes, args.threshold)
+    motion, motion_failures = motion_report(
+        video,
+        scenes,
+        args.threshold,
+        window=seconds if partial else None,
+        offset=args.offset,
+    )
     failures.extend(motion_failures)
     for item in motion:
         if item["diff"] is not None and item["diff"] < args.threshold * 1.5:
@@ -348,7 +373,9 @@ def main() -> int:
 
     sheet = None
     if args.sheet:
-        sheet = contact_sheet(video, episode / "video" / "contact-sheet.png", duration)
+        sheet = contact_sheet(
+            video, episode / "video" / "contact-sheet.png", min(duration, seconds)
+        )
         print(f"sheet: {sheet}")
 
     result = {

@@ -132,6 +132,29 @@ def report(install: bool) -> int:
     return 0
 
 
+_SETUP_REEXEC = "BITS_VIDEO_SETUP_VENV"
+
+
+def _enter_venv() -> None:
+    """Report from the interpreter the skill will actually run with.
+
+    `--check` must not build or install anything, but it still has to look at
+    the skill's `.venv`: importing in the system interpreter reports a missing
+    faster-whisper that the venv already has, which turns a ready machine into
+    a false NOT READY.
+    """
+    venv = runtime.VENV_PY
+    if not venv.is_file() or os.environ.get(_SETUP_REEXEC):
+        return
+    # Compare prefixes, not executables: `.venv/bin/python` is a symlink to the
+    # system interpreter, so resolved paths look identical and the re-exec would
+    # be skipped while the report still imports from the system site-packages.
+    if Path(sys.prefix).resolve() == venv.parent.resolve():
+        return
+    env = dict(os.environ, **{_SETUP_REEXEC: "1"})
+    os.execve(str(venv), [str(venv), *sys.argv], env)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -144,6 +167,7 @@ def main() -> int:
     args = parser.parse_args()
 
     install = not (args.check or args.no_install)
+    _enter_venv()
     if install:
         runtime.ensure_deps()
     return report(install)
