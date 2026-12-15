@@ -1,5 +1,18 @@
 # Contributing
 
+## Installing it
+
+The installed skill is a copy of this repo, never a clone:
+
+```bash
+rsync -a --delete --exclude .git --exclude .venv \
+  bits-video/ ~/.config/opencode/skills/bits-video/
+```
+
+Do not `git clone` into the skill directory. A leftover `.git` from an older
+layout makes the tree look dirty and invites `git checkout .`, which restores
+the files this repo has deleted and silently undoes the install.
+
 ## Before a pull request
 
 ```bash

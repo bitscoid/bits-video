@@ -209,8 +209,8 @@ python scripts/pipeline.py <episode> --range 20 30 --draft --out <episode>/video
 python scripts/check.py <episode> --video <episode>/video/proof.mp4 --offset 20
 ```
 
-`--offset` is where the proof clip starts inside the episode; it lets `check.py`
-measure motion for the scenes the clip actually covers and skip the
+`--offset` is where that proof clip starts inside the episode. With `--video`,
+`check.py` measures motion only for the scenes the clip covers and skips the
 whole-episode duration and sync checks.
 
 Open every still. Check composition, type, contrast, and whether the frame could
