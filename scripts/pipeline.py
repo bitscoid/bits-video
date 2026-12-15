@@ -137,6 +137,14 @@ def validate(
     if not direction.get("caption"):
         warnings.append("direction.caption is empty (word, sentence, or none)")
 
+    path_format, path_category, _ = resolve_episode(episode)
+    for key, expected in (("format", path_format), ("category", path_category)):
+        recorded = direction.get(key)
+        if recorded and expected and recorded != expected:
+            warnings.append(
+                f"direction.{key} is {recorded!r} but the path says {expected!r}"
+            )
+
     if engine == "seek":
         entry = episode / "video" / direction.get("seek", {}).get("entry", "index.html")
         if not entry.is_file():

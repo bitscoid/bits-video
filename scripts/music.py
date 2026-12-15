@@ -43,6 +43,7 @@ BRIEFS = {
     "thriller": ("sub pulse, tight percussion, tense, mid", 96, "phrygian"),
     "drama": ("warm strings, restrained, slow", 68, "aeolian"),
     "history": ("low brass, archive, steady pulse, solemn", 74, "dorian"),
+    "historical": ("period strings, archive, measured, old world", 70, "dorian"),
     "biography": ("gentle piano, documentary, reflective", 72, "ionian"),
     "true-crime": ("cold synth, minimal, investigative", 84, "aeolian"),
     "action": ("driving percussion, brass, urgent", 112, "minor"),
