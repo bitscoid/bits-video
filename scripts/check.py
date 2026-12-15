@@ -372,7 +372,7 @@ def main() -> int:
     if scenes:
         middle = scenes[len(scenes) // 2]
         sample_t = (float(middle.get("start", 0)) + float(middle.get("end", 0))) / 2
-        luma = _luma(video, sample_t)
+        luma = _luma(video, sample_t if not partial else sample_t - args.offset)
         if luma > 150:
             warnings.append(
                 f"bottom band is bright at {sample_t:.1f} s (mean luma {luma:.0f}); "

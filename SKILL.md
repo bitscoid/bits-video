@@ -70,7 +70,8 @@ python scripts/cues.py <episode> --lang id
 This writes `cues.json`: one entry per script sentence with `start`, `end`, and
 `text`, aligned to word-level ASR, plus a `words` list (`start`, `end`, `text`)
 when ASR ran. `caption: word` animates against that list; without it, reveal
-captions per sentence. State three numbers in the reply:
+captions per sentence. Narration markers such as `<short pause>` are dropped from
+the script split, so they never reach a caption. State three numbers in the reply:
 
 - WAV duration.
 - Words heard by ASR vs words in `narrator-script.txt`.

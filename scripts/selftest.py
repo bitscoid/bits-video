@@ -149,6 +149,18 @@ with tempfile.TemporaryDirectory(prefix="bits-selftest-") as tmp:
 # --- word timings for kinetic captions ---------------------------------------
 
 words = [(0.0, 0.40, "Halo,"), (0.45, 0.90, "dunia.")]
+# Narration markers are directions, not spoken words: the script split drops them.
+markers = tempfile.TemporaryDirectory(prefix="bits-selftest-marker-")
+marker_episode = Path(markers.name) / "ep01"
+marker_episode.mkdir(parents=True)
+(marker_episode / "narrator-script.txt").write_text(
+    "Ibu tidak menjawab. <short pause> Jarumnya tetap turun naik.", encoding="utf-8"
+)
+assert cue_mod.script_sentences(marker_episode) == [
+    "Ibu tidak menjawab.",
+    "Jarumnya tetap turun naik.",
+], cue_mod.script_sentences(marker_episode)
+markers.cleanup()
 assert len(cue_mod.align(words, ["Halo dunia."], 1.0)) == 1
 assert cue_mod.words_payload(words) == [
     {"start": 0.0, "end": 0.4, "text": "Halo,"},
