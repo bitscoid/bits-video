@@ -9,6 +9,32 @@ template, or example episode in this repository. The agent writes the direction,
 scene code, camera, typography, and assets for each episode. The skill ships the
 timing tools, render drivers, approval gate, and checks.
 
+## Install
+
+Requirements: Python 3.10+ and an agent that reads `SKILL.md` (OpenCode, Claude Code, or any runtime that supports the `SKILL.md` skill format). `bits-narasi` is the partner skill that writes the episode folder this one consumes.
+
+Install with the skills CLI:
+
+```sh
+npx skills add bitscoid/bits-narasi
+npx skills add bitscoid/bits-video
+```
+
+Or clone and place the folder where your agent loads skills from:
+
+```sh
+git clone https://github.com/bitscoid/bits-video.git bits-video
+```
+
+| Agent | Skills directory |
+|---|---|
+| OpenCode (global) | `~/.config/opencode/skills/bits-video` |
+| OpenCode (project) | `<project>/.opencode/skills/bits-video` |
+| Claude Code | `~/.claude/skills/bits-video` |
+| generic `SKILL.md` runtimes | `~/.agents/skills/bits-video` |
+
+Only the directory name matters: a folder containing `SKILL.md` is one skill, and the folder name is the skill ID. Install a copy, not a clone inside the skills directory (see [`CONTRIBUTING.md`](CONTRIBUTING.md)). Nothing needs installing by hand: run the setup check below once per machine.
+
 ## What it needs
 
 | Tool | Why | Installed by |
